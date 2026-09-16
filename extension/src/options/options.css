@@ -419,3 +419,92 @@ aside { flex: none; }
   font-size: 13px;
   line-height: 1.7;
 }
+
+/* Step tools sit together at the right edge of the step's first row */
+.step-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: auto;
+}
+.step-tools .btn-danger { margin-left: 4px; }
+.btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #8897bd;
+  padding: 6px 7px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.btn-icon:hover:not(:disabled) { background: #1e2945; color: #eaf0ff; }
+.btn-icon:disabled { opacity: 0.3; cursor: default; }
+
+/* Variables the steps reference, and whether the loop actually fills them */
+.var-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  padding: 12px 14px;
+  border: 1px solid #273354;
+  border-radius: 10px;
+  background: #0d1426;
+}
+.var-strip-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #8c9ac2;
+  text-transform: uppercase;
+}
+.var-chip {
+  background: #1a2340;
+  color: #a8cbf5;
+  border: 1px solid #2d3b61;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.var-chip-missing {
+  background: #3d2a12;
+  color: #ffcf8f;
+  border-color: #6b4a1c;
+}
+
+/* Dataset input that generates the loop rows */
+.dataset-box {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px dashed #33436b;
+  border-radius: 10px;
+}
+.dataset-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #8c9ac2;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.dataset-box textarea {
+  width: 100%;
+  background: #090e1c;
+  border: 1px solid #2d3b61;
+  color: #edf1ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  resize: vertical;
+}
+.dataset-box textarea:focus { outline: none; border-color: #6272f4; }

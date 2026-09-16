@@ -34,6 +34,8 @@ optional model providers are ones you host yourself.
   `{{placeholders}}` in any field, and screenshots named per iteration.
 - **Screenshots into folders.** Capture the visible tab to a subfolder of Downloads, with a
   filename that can carry the loop's values.
+- **Export and import.** Move automations between machines, back them up, or share one as a
+  single JSON file.
 
 ## Install
 
@@ -79,6 +81,27 @@ Any step's value, selector, target text, screenshot filename or destination fold
 reference those names as `{{cliente}}`. `{{iteracao}}` and `{{total}}` are always available.
 An unknown name is left in the text verbatim, so a typo shows up in the log instead of
 silently becoming an empty string.
+
+### Filling the table
+
+You rarely want to type that table by hand. Two shortcuts:
+
+- **Variáveis usadas nos passos** sits above the loop and lists every `{{name}}` your steps
+  reference, marking the ones no column fills. One click creates the missing columns, keeping
+  the values already entered.
+- **Gerar as repetições a partir de dados** takes the data in whatever shape you have it and
+  builds the rows:
+
+  ```
+  cliente,centro_custo          [{"cliente": "ACME", "centro_custo": "1001"}]
+  ACME,1001                     {"cliente": ["ACME", "Globex"]}
+  Globex,1002                   cliente = ACME, Globex
+  ```
+
+  A spreadsheet paste (tab, comma or semicolon, quoted fields honoured), JSON in four shapes,
+  or plain assignment lines. Replacing the data is how you reuse one automation against
+  another dataset — the rows change, the loop's switches stay. If a column name does not match
+  a placeholder your steps use, the panel says which, instead of running with empty values.
 
 Two switches govern a loop:
 
@@ -149,6 +172,25 @@ placeholder-aware, which is what makes per-iteration naming work.
 | **Smart Local NLP** (default) | In the extension | Rule-based, instant, no download. Also the fallback for the other two. |
 | **LiteRT / Gemma** | Your GPU, via WebGPU | Prompt assembly and model discovery are in place; the generation step still falls back to the local planner. |
 | **Ollama / LiteLLM** | A server you run | The only provider that leaves the machine, and it is opt-in from Settings. |
+
+## Editing steps
+
+Each step carries controls to move it up or down and to duplicate it. A duplicate keeps the
+original's target, which is the quick way to build "fill this field, now the next one"
+without re-picking a selector. An automation can also be duplicated whole from its card, so a
+new variant starts from a working flow rather than from an empty one.
+
+## Export and import
+
+**Exportar** writes a JSON file — one automation from its card, or all of them from the
+header. **Importar** reads that file back.
+
+An imported file is data from outside your browser, so it is not trusted. Every step is
+rebuilt field by field: unknown actions are rejected, unknown fields are dropped rather than
+carried along, numbers are clamped to their valid ranges, and anything that could smuggle
+script into a step — a `javascript:` selector or a non-http navigation target — fails that
+automation with a message naming it. Imports always get a fresh id, so they can never
+overwrite something already saved.
 
 ## Development
 

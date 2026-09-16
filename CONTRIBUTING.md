@@ -44,6 +44,9 @@ Add a test whenever you change behaviour in the pure modules:
 | `src/ai/mock-engine.ts` | `tests/planner.test.ts` |
 | `src/automation/loop.ts` | `tests/loop.test.ts` |
 | `src/automation/recorder.ts`, `src/background/downloads.ts` | `tests/recorder.test.ts` |
+| `src/automation/steps.ts`, `src/automation/variables.ts` | `tests/steps.test.ts` |
+| `src/automation/dataset.ts` | `tests/dataset.test.ts` |
+| `src/automation/transfer.ts` | `tests/transfer.test.ts` |
 
 ### Testing DOM code
 

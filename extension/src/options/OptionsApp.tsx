@@ -16,7 +16,13 @@ import {
   ArrowLeft,
   Sparkles,
   Repeat,
-  Wand2
+  Wand2,
+  Copy,
+  ArrowUp,
+  ArrowDown,
+  Download,
+  Upload,
+  Table2
 } from 'lucide-react';
 import { storage } from '../storage/storage.js';
 import { generateUUID } from '../shared/uuid.js';
@@ -30,6 +36,22 @@ import type {
 } from '../shared/types.js';
 import { loopRows } from '../automation/loop.js';
 import { composeAutomation, type ComposedAutomation } from '../automation/composer.js';
+import { duplicateStep, moveStep } from '../automation/steps.js';
+import { collectPlaceholders, reportVariables, withDetectedVariables } from '../automation/variables.js';
+import { parseDataset } from '../automation/dataset.js';
+import {
+  duplicateAutomation,
+  exportAutomations,
+  exportFilename,
+  parseImport
+} from '../automation/transfer.js';
+
+const DATASET_EXAMPLE = [
+  'cliente,centro_custo',
+  'ACME,1001',
+  'Globex,1002',
+  'Initech,1003'
+].join('\n');
 
 const COMPOSE_EXAMPLE = [
   'Acessar https://portal.exemplo.com/pedidos',
@@ -60,6 +82,8 @@ function OptionsApp() {
   );
   const [composeText, setComposeText] = useState('');
   const [composed, setComposed] = useState<ComposedAutomation | null>(null);
+  const [datasetText, setDatasetText] = useState('');
+  const [datasetNote, setDatasetNote] = useState<string | null>(null);
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
   const [logs, setLogs] = useState<ExecutionLog[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
@@ -198,6 +222,16 @@ function OptionsApp() {
     });
   };
 
+  const moveStepInSelected = (index: number, direction: -1 | 1) => {
+    if (!selectedAutomation) return;
+    setSelectedAutomation({ ...selectedAutomation, steps: moveStep(selectedAutomation.steps, index, direction) });
+  };
+
+  const duplicateStepInSelected = (index: number) => {
+    if (!selectedAutomation) return;
+    setSelectedAutomation({ ...selectedAutomation, steps: duplicateStep(selectedAutomation.steps, index) });
+  };
+
   const updateStepInSelected = (index: number, patch: Partial<AutomationStep>) => {
     if (!selectedAutomation) return;
     const nextSteps = [...selectedAutomation.steps];
@@ -222,6 +256,39 @@ function OptionsApp() {
   const updateLoop = (patch: Partial<LoopConfig>) => {
     if (!selectedAutomation) return;
     setSelectedAutomation({ ...selectedAutomation, loop: { ...loop, ...patch } });
+  };
+
+  const detectedVariables = selectedAutomation ? collectPlaceholders(selectedAutomation.steps) : [];
+  const variableReport = selectedAutomation
+    ? reportVariables(selectedAutomation.steps, selectedAutomation.loop)
+    : { bound: [], missing: [], unused: [] };
+
+  const createDetectedColumns = () => {
+    if (!selectedAutomation) return;
+    const next = withDetectedVariables(selectedAutomation.steps, selectedAutomation.loop);
+    setSelectedAutomation({ ...selectedAutomation, loop: { ...next, enabled: true } });
+    notify('success', `Colunas criadas: ${variableReport.missing.join(', ')}.`);
+  };
+
+  const applyDataset = () => {
+    if (!selectedAutomation) return;
+
+    const result = parseDataset(datasetText, {
+      existing: selectedAutomation.loop,
+      placeholders: collectPlaceholders(selectedAutomation.steps)
+    });
+
+    if (!result.loop) {
+      setDatasetNote(null);
+      notify('error', result.warnings[0] ?? 'Não consegui interpretar os dados.');
+      return;
+    }
+
+    setSelectedAutomation({ ...selectedAutomation, loop: result.loop });
+    setDatasetNote(
+      [`Detectado: ${result.source}.`, ...result.warnings].join(' ')
+    );
+    notify('success', `${result.loop.rows.length} repetição(ões) criada(s).`);
   };
 
   const setLoopVariable = (col: number, name: string) =>
@@ -250,6 +317,52 @@ function OptionsApp() {
 
   const removeLoopRow = (index: number) =>
     updateLoop({ rows: loop.rows.length <= 1 ? [loop.variables.map(() => '')] : loop.rows.filter((_, i) => i !== index) });
+
+  const duplicate = async (automation: Automation) => {
+    const copy = duplicateAutomation(automation);
+    await storage.saveAutomation(copy);
+    await loadData();
+    setSelectedAutomation(copy);
+    setPage('Editor');
+    notify('success', `"${copy.name}" criada a partir da original.`);
+  };
+
+  const downloadJson = (contents: string, filename: string) => {
+    const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    // A detached anchor is not reliably clickable; put it in the document first
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportSome = (list: Automation[]) => {
+    if (list.length === 0) return;
+    downloadJson(exportAutomations(list), exportFilename(list));
+    notify('success', `${list.length} automação(ões) exportada(s).`);
+  };
+
+  const importFromFile = async (file: File) => {
+    const result = parseImport(await file.text());
+
+    for (const automation of result.automations) {
+      await storage.saveAutomation(automation);
+    }
+    await loadData();
+
+    if (result.errors.length > 0) {
+      notify('error', result.errors.slice(0, 2).join(' '));
+      return;
+    }
+    notify(
+      'success',
+      `${result.automations.length} automação(ões) importada(s).` +
+        (result.warnings.length > 0 ? ` ${result.warnings[0]}` : '')
+    );
+  };
 
   const runCompose = () => {
     const result = composeAutomation(composeText);
@@ -356,9 +469,38 @@ function OptionsApp() {
                 <span className="kicker">WORKSPACE / AUTOMAÇÕES</span>
                 <h1>Automações Gravadas</h1>
               </div>
-              <button className="primary" onClick={create}>
-                <Plus size={16} /> Nova Automação
-              </button>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  style={{ display: 'none' }}
+                  id="lp-import"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    // Reset first, so picking the same file twice still fires a change
+                    e.target.value = '';
+                    if (file) void importFromFile(file);
+                  }}
+                />
+                <button
+                  className="btn-secondary"
+                  onClick={() => document.getElementById('lp-import')?.click()}
+                  title="Importar automações de um arquivo .json"
+                >
+                  <Upload size={15} /> Importar
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => exportSome(items)}
+                  disabled={items.length === 0}
+                  title="Baixar todas as automações como .json"
+                >
+                  <Download size={15} /> Exportar todas
+                </button>
+                <button className="primary" onClick={create}>
+                  <Plus size={16} /> Nova Automação
+                </button>
+              </div>
             </header>
 
             <section className="grid">
@@ -409,6 +551,20 @@ function OptionsApp() {
                       >
                         <FilePenLine size={14} />
                         Editar / Conferir
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        onClick={() => duplicate(a)}
+                        title="Criar uma cópia para partir dela"
+                      >
+                        <Copy size={14} /> Duplicar
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        onClick={() => exportSome([a])}
+                        title="Exportar esta automação"
+                      >
+                        <Download size={14} />
                       </button>
                     </div>
                   </article>
@@ -647,13 +803,38 @@ function OptionsApp() {
                             )}
                           </div>
 
-                          <button
-                            className="btn-danger"
-                            onClick={() => removeStepFromSelected(idx)}
-                            title="Remover passo"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          <div className="step-tools">
+                            <button
+                              className="btn-icon"
+                              onClick={() => moveStepInSelected(idx, -1)}
+                              disabled={idx === 0}
+                              title="Mover para cima"
+                            >
+                              <ArrowUp size={15} />
+                            </button>
+                            <button
+                              className="btn-icon"
+                              onClick={() => moveStepInSelected(idx, 1)}
+                              disabled={idx === selectedAutomation.steps.length - 1}
+                              title="Mover para baixo"
+                            >
+                              <ArrowDown size={15} />
+                            </button>
+                            <button
+                              className="btn-icon"
+                              onClick={() => duplicateStepInSelected(idx)}
+                              title="Duplicar passo"
+                            >
+                              <Copy size={15} />
+                            </button>
+                            <button
+                              className="btn-danger"
+                              onClick={() => removeStepFromSelected(idx)}
+                              title="Remover passo"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
 
                         <div className="step-row step-row-secondary">
@@ -682,6 +863,30 @@ function OptionsApp() {
                     ))
                   )}
                 </div>
+
+                {detectedVariables.length > 0 && (
+                  <div className="var-strip">
+                    <span className="var-strip-label">Variáveis usadas nos passos:</span>
+                    {detectedVariables.map((name) => (
+                      <code
+                        key={name}
+                        className={variableReport.missing.includes(name) ? 'var-chip var-chip-missing' : 'var-chip'}
+                        title={
+                          variableReport.missing.includes(name)
+                            ? 'Nenhuma coluna do loop preenche esta variável'
+                            : 'Preenchida por uma coluna do loop'
+                        }
+                      >
+                        {`{{${name}}}`}
+                      </code>
+                    ))}
+                    {variableReport.missing.length > 0 && (
+                      <button className="btn-secondary" onClick={createDetectedColumns}>
+                        <Plus size={14} /> Criar {variableReport.missing.length} coluna(s) no loop
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div className="loop-box">
                   <div className="loop-head">
@@ -791,6 +996,35 @@ function OptionsApp() {
                           />
                           Voltar para a URL inicial a cada repetição
                         </label>
+                      </div>
+
+                      <div className="dataset-box">
+                        <label className="dataset-label">
+                          <Table2 size={15} /> Gerar as repetições a partir de dados
+                        </label>
+                        <textarea
+                          rows={5}
+                          value={datasetText}
+                          onChange={(e) => setDatasetText(e.target.value)}
+                          placeholder={DATASET_EXAMPLE}
+                          spellCheck={false}
+                        />
+                        <div className="loop-actions">
+                          <button className="btn-secondary" onClick={applyDataset}>
+                            <Wand2 size={14} /> Gerar repetições
+                          </button>
+                          <button className="btn-secondary" onClick={() => setDatasetText(DATASET_EXAMPLE)}>
+                            Usar o exemplo
+                          </button>
+                        </div>
+                        {datasetNote && <p className="hint">{datasetNote}</p>}
+                        <p className="hint">
+                          Aceita JSON (<code>[{'{'}"cliente":"ACME"{'}'}]</code>), uma tabela colada da planilha, ou
+                          linhas como <code>cliente = ACME, Globex</code>. Os dados substituem as linhas da tabela
+                          acima; os interruptores do loop são mantidos. Para reaproveitar a automação com outro
+                          conjunto, basta colar os novos dados — se os nomes das colunas não baterem com as
+                          variáveis dos passos, o aviso diz quais.
+                        </p>
                       </div>
 
                       <p className="hint">
