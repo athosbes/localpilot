@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, as x.y.z'
+        required: true
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: extension
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - run: npm ci
+
+      - name: Resolve version
+        id: version
+        run: |
+          VERSION="${{ inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp the version into package.json and manifest.json
+        run: node scripts/set-version.mjs "${{ steps.version.outputs.value }}"
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify the built manifest carries the release version
+        run: |
+          BUILT=$(node -e "process.stdout.write(require('./dist/manifest.json').version)")
+          test "$BUILT" = "${{ steps.version.outputs.value }}"
+
+      - name: Zip the unpacked extension
+        run: |
+          cd dist
+          zip -r "../localpilot-${{ steps.version.outputs.value }}.zip" .
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: extension/localpilot-${{ steps.version.outputs.value }}.zip
+          generate_release_notes: true
+          name: LocalPilot ${{ steps.version.outputs.value }}
+          body: |
+            Unpacked Chrome extension (Manifest V3).
+
+            **Install**: download the zip, unpack it, open `chrome://extensions`,
+            enable **Developer mode**, then **Load unpacked** and pick the unpacked folder.

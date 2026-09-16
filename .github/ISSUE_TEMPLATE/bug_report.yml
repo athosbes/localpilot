@@ -1,0 +1,72 @@
+name: Bug report
+description: Something records, replays or builds differently than it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please redact anything internal before pasting — automations often reference real
+        systems, URLs and credentials.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where it happens
+      options:
+        - Recording a flow
+        - Replaying a saved automation
+        - Plain-language command in the popup
+        - Generating an automation from text
+        - Loops
+        - Screenshots and downloads
+        - Dashboard UI
+        - Build or tests
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the dashboard
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: markup
+    attributes:
+      label: Page markup around the failing control
+      description: >
+        For a replay failure this is the single most useful thing. A reduced snippet of the
+        button, input or table row is enough.
+      render: html
+
+  - type: textarea
+    id: step
+    attributes:
+      label: The stored step
+      description: >
+        The Editor shows each step's selector, target text and occurrence. Paste the one
+        that failed.
+
+  - type: input
+    id: chrome
+    attributes:
+      label: Chrome version
+      placeholder: '141.0.7390.55'
+
+  - type: input
+    id: localpilot
+    attributes:
+      label: LocalPilot version
+      description: From `chrome://extensions`, or the commit you built.

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="LocalPilot">
+  <defs>
+    <linearGradient id="lp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6d7bf7"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="128" height="128" rx="28" fill="url(#lp-bg)"/>
+
+  <!-- The dashed orbit reads as "repeats on its own"; it also fills the corners at 16px -->
+  <circle cx="64" cy="64" r="43" fill="none" stroke="#ffffff" stroke-opacity="0.34"
+          stroke-width="6" stroke-linecap="round" stroke-dasharray="15 13"/>
+
+  <!-- Navigation arrow: the pilot pointing where the automation goes next -->
+  <path d="M97 31 L33 58 L60 69 L71 97 Z" fill="#ffffff"/>
+  <path d="M97 31 L60 69 L71 97 Z" fill="#dfe4ff"/>
+</svg>

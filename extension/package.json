@@ -1,0 +1,36 @@
+{
+  "name": "localpilot-extension",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test \".test-build/tests/**/*.test.js\"",
+    "package": "npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "lucide-react": "^1.46.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.2.9",
+    "@types/node": "^26.5.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  },
+  "description": "Privacy-first Chrome extension that records and replays web automations, with a local AI planner.",
+  "license": "MIT",
+  "author": "athosbes",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/athosbes/localpilot.git"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
