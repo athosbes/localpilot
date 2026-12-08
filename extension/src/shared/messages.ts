@@ -7,6 +7,7 @@ import type {
   PageContext,
   RecordingSession
 } from './types.js';
+import type { RunProgress } from '../automation/run-control.js';
 import { generateUUID } from './uuid.js';
 
 export { generateUUID };
@@ -20,6 +21,8 @@ export interface RecordedSignal {
   targetRowText?: string;
   occurrence?: number;
   value?: string;
+  /** The field holds a secret, so no value was captured for it. */
+  sensitive?: boolean;
   url?: string;
   filename?: string;
   durationMs?: number;
@@ -43,9 +46,20 @@ export type RuntimeMessage =
       startUrl?: string;
       /** Where each loop iteration goes back to, for runs that reuse the current tab. */
       restartUrl?: string;
+      /**
+       * Values for the steps that fill a protected field, keyed by the name they were asked
+       * under. They live in this message and in the worker's memory for the length of the
+       * run; nothing persists them.
+       */
+      secrets?: Record<string, string>;
       loop?: LoopConfig;
       goal?: string;
     }
+  | { type: 'CANCEL_RUN'; requestId: string }
+  | { type: 'GET_RUN_PROGRESS'; requestId: string }
+  /** Broadcast to every open extension page as the run advances. */
+  | { type: 'RUN_PROGRESS'; progress: RunProgress }
+  | { type: 'RUN_PROGRESS_RESPONSE'; requestId: string; progress: RunProgress | null }
   | { type: 'GET_AUTOMATIONS'; requestId: string }
   | { type: 'AUTOMATIONS_RESPONSE'; requestId: string; automations: Automation[] }
   | { type: 'START_RECORDING'; requestId: string }

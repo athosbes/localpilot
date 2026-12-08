@@ -72,6 +72,33 @@ test('a recorded click keeps every way of finding the element again', () => {
   assert.equal(steps[0].xpath, '/html/body/table/tr[2]/td/button');
 });
 
+test('a sensitive field is recorded without its value', () => {
+  const step = normalizeSignal({
+    type: 'input',
+    selector: 'input[name="senha"]',
+    targetText: 'Senha',
+    sensitive: true,
+    value: 'nunca-deveria-chegar-aqui'
+  });
+
+  assert.equal(step.action, 'fill');
+  assert.equal(step.value, undefined);
+  assert.equal(step.requiresSecret, true);
+  assert.equal(step.selector, 'input[name="senha"]');
+  assert.match(step.description ?? '', /secreto/);
+});
+
+test('an ordinary field keeps the value that was typed', () => {
+  const step = normalizeSignal({ type: 'input', selector: '#cliente', value: 'ACME' });
+  assert.equal(step.value, 'ACME');
+  assert.equal(step.requiresSecret, undefined);
+});
+
+test('no secret ever reaches the saved session', () => {
+  const steps = appendSignal([], { type: 'input', selector: '#pwd', sensitive: true, value: 's3nha' });
+  assert.equal(JSON.stringify(steps).includes('s3nha'), false);
+});
+
 test('download paths are normalised into a safe relative path', () => {
   assert.equal(sanitizeDownloadFilename('relatorio.png'), 'relatorio.png');
   assert.equal(sanitizeDownloadFilename('captura'), 'captura.png');

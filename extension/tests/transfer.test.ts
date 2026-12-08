@@ -23,6 +23,19 @@ const automation: Automation = {
   updatedAt: 2
 };
 
+test('the protected-field marker survives a round trip', () => {
+  const withSecret: Automation = {
+    ...automation,
+    steps: [{ id: 's1', action: 'fill', selector: '#senha', requiresSecret: true }]
+  };
+
+  const { automations, errors } = parseImport(exportAutomations([withSecret]));
+
+  assert.deepEqual(errors, []);
+  assert.equal(automations[0].steps[0].requiresSecret, true);
+  assert.equal(automations[0].steps[0].value, undefined);
+});
+
 test('a round trip preserves what matters', () => {
   const { automations, errors } = parseImport(exportAutomations([automation]));
 

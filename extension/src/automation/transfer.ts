@@ -210,6 +210,7 @@ function sanitizeStep(raw: unknown): AutomationStep | null {
     targetRowText: str(source.targetRowText, 300),
     occurrence: occurrence !== undefined ? Math.trunc(occurrence) : undefined,
     value,
+    requiresSecret: source.requiresSecret === true ? true : undefined,
     filename: str(source.filename, 300),
     folder: str(source.folder, 300),
     saveAs: typeof source.saveAs === 'boolean' ? source.saveAs : undefined,

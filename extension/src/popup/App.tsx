@@ -18,6 +18,10 @@ import {
 import { requestId, generateUUID } from '../shared/messages.js';
 import { STATUS_LABELS } from '../shared/constants.js';
 import { storage } from '../storage/storage.js';
+import { collectSecretRequests, type SecretRequest } from '../automation/secrets.js';
+import { SecretPrompt } from '../ui/SecretPrompt.js';
+import { RunProgressBar } from '../ui/RunProgressBar.js';
+import { useRunProgress } from '../ui/useRunProgress.js';
 import type { Automation, AutomationStep, ExecutionStatus, RecordingSession, UserSettings } from '../shared/types.js';
 import './popup.css';
 
@@ -31,6 +35,10 @@ function App() {
   const [savedAutomations, setSavedAutomations] = useState<Automation[]>([]);
   const [runningAutoId, setRunningAutoId] = useState<string | null>(null);
   const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [pendingRun, setPendingRun] = useState<{ automation: Automation; requests: SecretRequest[] } | null>(
+    null
+  );
+  const { progress: runProgress, stop: stopRun } = useRunProgress();
 
   const loadAutomations = async () => {
     try {
@@ -129,7 +137,20 @@ function App() {
     }
   };
 
-  const runSavedAutomation = async (auto: Automation) => {
+  /**
+   * A protected field is asked for here, right before the run, and handed to the worker in
+   * the message that starts it — never stored.
+   */
+  const runSavedAutomation = (auto: Automation) => {
+    const requests = collectSecretRequests(auto.steps, auto.loop?.enabled ? auto.loop.variables : []);
+    if (requests.length > 0) {
+      setPendingRun({ automation: auto, requests });
+      return;
+    }
+    void startSavedAutomation(auto);
+  };
+
+  const startSavedAutomation = async (auto: Automation, secrets?: Record<string, string>) => {
     setError('');
     setSuccessInfo('');
     setRunningAutoId(auto.id);
@@ -143,12 +164,16 @@ function App() {
         // Run in the tab the user is already on, but let a loop return to the start page
         restartUrl: auto.startUrl,
         loop: auto.loop,
-        goal: auto.name
-      })) as { success?: boolean; error?: string };
+        goal: auto.name,
+        secrets
+      })) as { success?: boolean; error?: string; diagnostic?: string };
 
       if (response?.success) {
         setStatus('completed');
         setSuccessInfo(`Automação "${auto.name}" executada com sucesso!`);
+      } else if (response?.diagnostic === 'CANCELLED') {
+        setStatus('idle');
+        setSuccessInfo(`Execução de "${auto.name}" interrompida.`);
       } else {
         setStatus('error');
         setError(`Falha ao executar "${auto.name}": ${response?.error || 'Erro na execução'}`);
@@ -201,6 +226,19 @@ function App() {
 
   return (
     <main>
+      {pendingRun && (
+        <SecretPrompt
+          automationName={pendingRun.automation.name}
+          requests={pendingRun.requests}
+          onCancel={() => setPendingRun(null)}
+          onRun={(secrets) => {
+            const { automation } = pendingRun;
+            // Closing the dialog is what discards the values
+            setPendingRun(null);
+            void startSavedAutomation(automation, secrets);
+          }}
+        />
+      )}
       <header>
         <div className="brand">
           <div className="logo">
@@ -220,6 +258,12 @@ function App() {
           <Settings2 size={18} />
         </button>
       </header>
+
+      {runProgress && (
+        <div style={{ padding: '0 14px' }}>
+          <RunProgressBar progress={runProgress} onStop={stopRun} />
+        </div>
+      )}
 
       <section className="hero">
         <div className="eyebrow">
@@ -334,7 +378,7 @@ function App() {
               </div>
               <button
                 className="btn-mini-play"
-                disabled={runningAutoId === auto.id}
+                disabled={runningAutoId === auto.id || Boolean(runProgress)}
                 onClick={() => runSavedAutomation(auto)}
                 title="Executar nesta aba"
               >

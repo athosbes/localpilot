@@ -1,6 +1,7 @@
 import type { AutomationStep, PageContext } from '../shared/types.js';
 import { MAX_RECORDED_WAIT_MS, TARGET_WAIT_MS } from '../shared/constants.js';
 import { pageElementFor, resolveTarget, xpathFor } from './selectors.js';
+import { hasPlaceholder } from '../automation/loop.js';
 
 const refs = new Map<string, Element>();
 
@@ -81,6 +82,25 @@ async function waitForTarget(
   return last;
 }
 
+/**
+ * A step recorded against a password field carries no value, by design. Filling the field
+ * with an empty string would quietly submit a blank credential, so the run stops instead
+ * and says where to put the value.
+ */
+function assertSecretProvided(step: AutomationStep): void {
+  if (!step.value) {
+    throw new Error(
+      'Este passo preenche um campo protegido e o valor não é gravado. Informe o valor no editor, ' +
+        'ou use {{variavel}} e preencha a tabela de repetições.'
+    );
+  }
+  if (hasPlaceholder(step.value)) {
+    throw new Error(
+      `O valor do campo protegido continua como "${step.value}": nenhuma variável com esse nome foi preenchida.`
+    );
+  }
+}
+
 function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const prototype = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
@@ -110,6 +130,7 @@ export async function executeDomAction(step: AutomationStep): Promise<unknown> {
       el?.click();
       break;
     case 'fill':
+      if (step.requiresSecret) assertSecretProvided(step);
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) setInputValue(el, step.value ?? '');
       else throw new Error('O destino não é um campo preenchível');
       break;

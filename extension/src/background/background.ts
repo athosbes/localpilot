@@ -2,8 +2,10 @@ import { OFFSCREEN_PATH } from '../shared/constants.js';
 import { isRuntimeMessage } from '../shared/messages.js';
 import { storage } from '../storage/storage.js';
 import { appendSignal, createRecordedAutomation } from '../automation/recorder.js';
-import { executeSteps } from '../automation/executor.js';
+import { CANCELLED_MESSAGE, executeSteps } from '../automation/executor.js';
 import { expandLoop } from '../automation/loop.js';
+import { applySecrets, mapSecretsToSteps } from '../automation/secrets.js';
+import { RunController, type RunProgress } from '../automation/run-control.js';
 import { sanitizeDownloadFilename } from './downloads.js';
 import { createExecutionLog, finishStep, finishExecution } from '../automation/logs.js';
 import { debug, isRuntimeError, toRuntimeError } from '../shared/debug.js';
@@ -160,9 +162,24 @@ function isRunnable(tab: chrome.tabs.Tab | undefined): boolean {
   return Boolean(tab?.id) && !RESTRICTED_SCHEME.test(tab?.url ?? '');
 }
 
-async function waitForTabLoad(tabId: number, timeoutMs = 20000): Promise<void> {
+/**
+ * The run in flight, if any. One at a time: two runs driving the same tab would interleave
+ * their clicks, and the user has no way to tell which one did what.
+ */
+let activeRun: RunController | null = null;
+
+/**
+ * Sends the snapshot to whatever extension page is open. There is often none — the popup
+ * closes as soon as it loses focus — so a missing receiver is the normal case, not an error.
+ */
+function publishProgress(progress: RunProgress): void {
+  chrome.runtime.sendMessage({ type: 'RUN_PROGRESS', progress }).catch(() => undefined);
+}
+
+async function waitForTabLoad(tabId: number, timeoutMs = 20000, control?: RunController): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (control?.isCancelled()) return;
     const tab = await chrome.tabs.get(tabId).catch(() => undefined);
     if (!tab) throw new Error('A aba de execução foi fechada');
     if (tab.status === 'complete') {
@@ -228,12 +245,29 @@ async function runAutomation(
     goal?: string;
     startUrl?: string;
     restartUrl?: string;
+    secrets?: Record<string, string>;
   }
-): Promise<{ results: ActionResult[]; error?: string }> {
+): Promise<{ results: ActionResult[]; error?: string; cancelled?: boolean }> {
   const { steps, loop, automationId, goal, startUrl, restartUrl: requestedRestart } = request;
   const tabId = tab.id as number;
   const iterations = expandLoop(steps, loop);
+
+  // Session secrets: resolved here, held in this call's scope only, never written to
+  // storage and never carried into the execution log.
+  const secretByStepId = mapSecretsToSteps(steps, request.secrets, loop?.enabled ? loop.variables : []);
   const log = createExecutionLog(goal || 'Run saved automation', automationId, tab.url ?? '');
+
+  const controller = new RunController(
+    {
+      runId: generateUUID(),
+      automationId,
+      goal: goal || 'Execução',
+      stepTotal: steps.length,
+      iterationTotal: iterations.length
+    },
+    publishProgress
+  );
+  activeRun = controller;
 
   // Without this, iteration 2 would start from whatever page iteration 1 ended on
   const restartUrl = loop?.restartEachIteration === false ? undefined : (startUrl ?? requestedRestart);
@@ -241,43 +275,76 @@ async function runAutomation(
   const results: ActionResult[] = [];
   let error: string | undefined;
 
-  for (const iteration of iterations) {
-    const label = iterations.length > 1 ? `Iteração ${iteration.index}/${iteration.total}` : undefined;
+  try {
+    for (const iteration of iterations) {
+      if (controller.isCancelled()) break;
 
-    if (iteration.index > 1 && restartUrl) {
-      await chrome.tabs.update(tabId, { url: restartUrl });
-      await waitForTabLoad(tabId);
+      const label = iterations.length > 1 ? `Iteração ${iteration.index}/${iteration.total}` : undefined;
+      controller.beginIteration(iteration.index);
+
+      if (iteration.index > 1 && restartUrl) {
+        await chrome.tabs.update(tabId, { url: restartUrl });
+        await waitForTabLoad(tabId, 20000, controller);
+      }
+      if (controller.isCancelled()) break;
+
+      // Applied after the loop bound its own variables, so a bound placeholder cannot
+      // overwrite the secret, nor the secret be mistaken for one.
+      const iterationSteps = applySecrets(iteration.steps, secretByStepId);
+
+      const iterationResults = await executeSteps(
+        iterationSteps,
+        async (step) => {
+          // indexOf rather than a counter: the executor calls this again on a retry
+          controller.beginStep(step, iterationSteps.indexOf(step) + 1);
+
+          const result =
+            step.action === 'screenshot'
+              ? await executeScreenshot(tabId, step)
+              : ((await sendToTab(tabId, {
+                  type: 'EXECUTE_ACTION',
+                  requestId: generateUUID(),
+                  action: step
+                })) as ActionResult);
+
+          if (result.success && NAVIGATING.includes(step.action)) {
+            await waitForTabLoad(tabId, 20000, controller);
+          }
+
+          const current = await chrome.tabs.get(tabId).catch(() => undefined);
+          finishStep(log, step, result, current?.url ?? '', label ? iteration.index : undefined);
+
+          if (result.success) {
+            controller.completeStep();
+            return result;
+          }
+
+          // The page reports a failed action by resolving with success:false. Rejecting here
+          // is what lets the retry budget and the stop-on-error below ever see it.
+          throw new Error(result.error || 'A ação falhou na página');
+        },
+        controller
+      );
+
+      results.push(...iterationResults);
+
+      const failed = iterationResults.find((r) => !r.success);
+      if (failed) {
+        error = label ? `${label}: ${failed.error}` : failed.error;
+        if (!loop?.continueOnError) break;
+      }
     }
+  } finally {
+    const cancelled = controller.isCancelled();
+    if (cancelled && !error) error = CANCELLED_MESSAGE;
 
-    const iterationResults = await executeSteps(iteration.steps, async (step) => {
-      const result =
-        step.action === 'screenshot'
-          ? await executeScreenshot(tabId, step)
-          : ((await sendToTab(tabId, {
-              type: 'EXECUTE_ACTION',
-              requestId: generateUUID(),
-              action: step
-            })) as ActionResult);
-
-      if (result.success && NAVIGATING.includes(step.action)) await waitForTabLoad(tabId);
-
-      const current = await chrome.tabs.get(tabId).catch(() => undefined);
-      finishStep(log, step, result, current?.url ?? '', label ? iteration.index : undefined);
-      return result;
-    });
-
-    results.push(...iterationResults);
-
-    const failed = iterationResults.find((r) => !r.success);
-    if (failed) {
-      error = label ? `${label}: ${failed.error}` : failed.error;
-      if (!loop?.continueOnError) break;
-    }
+    finishExecution(log, error, cancelled ? 'cancelled' : undefined);
+    await storage.saveLog(log);
+    controller.finish(cancelled ? 'cancelled' : error ? 'error' : 'completed', error);
+    if (activeRun === controller) activeRun = null;
   }
 
-  finishExecution(log, error);
-  await storage.saveLog(log);
-  return { results, error };
+  return { results, error, cancelled: controller.isCancelled() };
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -287,7 +354,9 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   if (
     message.type === 'OFFSCREEN_AI_PLAN_REQUEST' ||
     message.type === 'AI_PLAN_RESPONSE' ||
-    message.type === 'PAGE_CONTEXT_RESPONSE'
+    message.type === 'PAGE_CONTEXT_RESPONSE' ||
+    message.type === 'RUN_PROGRESS' ||
+    message.type === 'RUN_PROGRESS_RESPONSE'
   ) {
     return false;
   }
@@ -336,7 +405,39 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
       return;
     }
 
+    if (message.type === 'CANCEL_RUN') {
+      const stopped = activeRun?.cancel() ?? false;
+      sendResponse({
+        type: 'ACTION_RESULT',
+        requestId: message.requestId,
+        success: true,
+        result: { stopped },
+        error: stopped ? undefined : 'Nenhuma execução em andamento.'
+      });
+      return;
+    }
+
+    if (message.type === 'GET_RUN_PROGRESS') {
+      sendResponse({
+        type: 'RUN_PROGRESS_RESPONSE',
+        requestId: message.requestId,
+        // A worker that was restarted has no run: the page clears a stale bar on this answer
+        progress: activeRun?.isRunning() ? activeRun.snapshot() : null
+      });
+      return;
+    }
+
     if (message.type === 'RUN_AUTOMATION') {
+      if (activeRun?.isRunning()) {
+        sendResponse({
+          type: 'ACTION_RESULT',
+          requestId: message.requestId,
+          success: false,
+          error: 'Já existe uma execução em andamento. Pare a execução atual antes de iniciar outra.'
+        });
+        return;
+      }
+
       const { tab } = await resolveRunTab(message.startUrl);
       const outcome = await runAutomation(tab, message);
       sendResponse({
@@ -344,7 +445,9 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         requestId: message.requestId,
         success: !outcome.error,
         error: outcome.error,
-        result: outcome.results
+        result: outcome.results,
+        // Lets the page tell "the user stopped it" from "it broke"
+        diagnostic: outcome.cancelled ? 'CANCELLED' : undefined
       });
       return;
     }

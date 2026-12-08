@@ -39,6 +39,10 @@ import { composeAutomation, type ComposedAutomation } from '../automation/compos
 import { duplicateStep, moveStep } from '../automation/steps.js';
 import { collectPlaceholders, reportVariables, withDetectedVariables } from '../automation/variables.js';
 import { parseDataset } from '../automation/dataset.js';
+import { collectSecretRequests, type SecretRequest } from '../automation/secrets.js';
+import { SecretPrompt } from '../ui/SecretPrompt.js';
+import { RunProgressBar } from '../ui/RunProgressBar.js';
+import { useRunProgress } from '../ui/useRunProgress.js';
 import {
   duplicateAutomation,
   exportAutomations,
@@ -90,6 +94,10 @@ function OptionsApp() {
   const [webGPUSupported, setWebGPUSupported] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [executingId, setExecutingId] = useState<string | null>(null);
+  const [pendingRun, setPendingRun] = useState<{ automation: Automation; requests: SecretRequest[] } | null>(
+    null
+  );
+  const { progress: runProgress, stop: stopRun } = useRunProgress();
 
   const loadData = async () => {
     try {
@@ -160,7 +168,20 @@ function OptionsApp() {
     notify('success', 'Automação excluída.');
   };
 
-  const runAutomation = async (a: Automation) => {
+  /**
+   * Protected fields are asked for right before the run and handed straight to the worker,
+   * so the value exists in this page for as long as the dialog is open and nowhere else.
+   */
+  const runAutomation = (a: Automation) => {
+    const requests = collectSecretRequests(a.steps, a.loop?.enabled ? a.loop.variables : []);
+    if (requests.length > 0) {
+      setPendingRun({ automation: a, requests });
+      return;
+    }
+    void startRun(a);
+  };
+
+  const startRun = async (a: Automation, secrets?: Record<string, string>) => {
     setExecutingId(a.id);
     try {
       const response = (await chrome.runtime.sendMessage({
@@ -170,11 +191,14 @@ function OptionsApp() {
         steps: a.steps,
         startUrl: a.startUrl,
         loop: a.loop,
-        goal: a.name
-      })) as { success?: boolean; error?: string };
+        goal: a.name,
+        secrets
+      })) as { success?: boolean; error?: string; diagnostic?: string };
 
       if (response?.success) {
         notify('success', `Automação "${a.name}" executada com sucesso na aba ativa!`);
+      } else if (response?.diagnostic === 'CANCELLED') {
+        notify('success', `Execução de "${a.name}" interrompida. O histórico guarda o que já rodou.`);
       } else {
         notify('error', `Falha ao executar "${a.name}": ${response?.error || 'Erro desconhecido'}`);
       }
@@ -441,6 +465,20 @@ function OptionsApp() {
       </aside>
 
       <main className="content">
+        {runProgress && <RunProgressBar progress={runProgress} onStop={stopRun} />}
+        {pendingRun && (
+          <SecretPrompt
+            automationName={pendingRun.automation.name}
+            requests={pendingRun.requests}
+            onCancel={() => setPendingRun(null)}
+            onRun={(secrets) => {
+              const { automation } = pendingRun;
+              // Closing the dialog is what discards the values
+              setPendingRun(null);
+              void startRun(automation, secrets);
+            }}
+          />
+        )}
         {feedback && (
           <div
             style={{
@@ -536,7 +574,7 @@ function OptionsApp() {
                     <div className="card-actions">
                       <button
                         className="btn-run"
-                        disabled={executingId === a.id}
+                        disabled={executingId === a.id || Boolean(runProgress)}
                         onClick={() => runAutomation(a)}
                       >
                         <Play size={14} fill="currentColor" />
@@ -587,7 +625,11 @@ function OptionsApp() {
                   <button className="btn-secondary" onClick={() => setPage('Automations')}>
                     <ArrowLeft size={16} /> Voltar
                   </button>
-                  <button className="btn-run" onClick={() => runAutomation(selectedAutomation)}>
+                  <button
+                    className="btn-run"
+                    disabled={Boolean(runProgress)}
+                    onClick={() => runAutomation(selectedAutomation)}
+                  >
                     <Play size={16} fill="currentColor" /> Testar na aba
                   </button>
                   <button className="primary" onClick={saveEditedAutomation}>
@@ -720,12 +762,25 @@ function OptionsApp() {
                             )}
 
                             {step.action === 'fill' && (
-                              <input
-                                type="text"
-                                value={step.value || ''}
-                                onChange={(e) => updateStepInSelected(idx, { value: e.target.value })}
-                                placeholder="Valor a digitar (aceita {{variavel}})"
-                              />
+                              <>
+                                <input
+                                  type={step.requiresSecret ? 'password' : 'text'}
+                                  value={step.value || ''}
+                                  onChange={(e) => updateStepInSelected(idx, { value: e.target.value })}
+                                  placeholder={
+                                    step.requiresSecret
+                                      ? 'Valor secreto — ou {{variavel}}'
+                                      : 'Valor a digitar (aceita {{variavel}})'
+                                  }
+                                />
+                                {step.requiresSecret && (
+                                  <span className="secret-note" title="A gravação não guarda senhas, tokens nem códigos de segurança.">
+                                    🔒 Campo protegido: o valor não foi gravado. O que você digitar aqui fica
+                                    salvo nesta máquina — prefira <code>{'{{variavel}}'}</code> e a tabela de
+                                    repetições.
+                                  </span>
+                                )}
+                              </>
                             )}
                             {step.action === 'scroll' && (
                               <select
@@ -1079,10 +1134,18 @@ function OptionsApp() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
                       <span
                         className={`badge ${
-                          log.status === 'completed' ? 'badge-success' : 'badge-error'
+                          log.status === 'completed'
+                            ? 'badge-success'
+                            : log.status === 'cancelled'
+                              ? 'badge-warn'
+                              : 'badge-error'
                         }`}
                       >
-                        {log.status === 'completed' ? 'Concluído' : 'Falha'}
+                        {log.status === 'completed'
+                          ? 'Concluído'
+                          : log.status === 'cancelled'
+                            ? 'Interrompido'
+                            : 'Falha'}
                       </span>
                       <strong style={{ fontSize: 15 }}>{log.goal}</strong>
                     </div>

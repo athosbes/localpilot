@@ -67,6 +67,52 @@ the page with four controls beyond the recorder itself:
 Pauses longer than ~1s between two interactions are captured automatically and attributed
 to the step *before* them, so the replay waits where you waited.
 
+Password, token and security-code fields are recognised while you record, and their value is
+never read. The step is still saved — with the field's selector, XPath and wording — but it is
+marked as needing a secret, so the replay asks for the value instead of submitting a blank
+credential. See [Protected fields](#protected-fields).
+
+## Watching a run, and stopping it
+
+A run reports itself as it goes. The popup and the dashboard both show the same bar — which
+step of which iteration is in flight, what that step does, and how much of the whole run is
+done — plus the button that stops it.
+
+**Parar** interrupts the run after the step in flight finishes: a click already handed to the
+page cannot be taken back, and a step waiting on a spinner is given its moment to end. What
+cancelling does skip is every step after it, the remaining retries of a failing step, and the
+remaining iterations of a loop. The run is then recorded in the history as **Interrompido**,
+holding the steps that did run — not as a failure, because it isn't one.
+
+The bar survives the popup closing: the worker keeps the state, and a page that opens mid-run
+asks for it. If the worker was recycled in the meantime there is no run to report, and the bar
+clears itself rather than hanging on a run that is no longer there.
+
+Only one run at a time. Starting a second one while the first is in flight is refused, with a
+message saying so: two runs driving the same tab interleave their clicks, and the history
+cannot say which one did what.
+
+## Protected fields
+
+A step that fills a protected field has no value of its own, and there are three ways to give
+it one:
+
+| How | Where the value lives |
+| --- | --- |
+| **Session secret** (default) | Asked for when the run starts, kept in the service worker's memory for that run, discarded when it ends |
+| A value typed in the Editor | Saved with the automation, in `chrome.storage.local` |
+| A `{{variavel}}` filled by a loop column | Saved with the automation, in the loop table |
+
+Starting an automation that needs a secret — from the popup or from the dashboard — opens a
+dialog asking for each one. Two steps that read the same `{{senha}}` are asked once. The value
+travels in the message that starts the run and is applied to the steps after the loop has bound
+its own variables; it never reaches `chrome.storage`, the execution history, or an export. The
+dialog closes as the run begins, which is what drops it from the page as well.
+
+The trade-off is that the run cannot start unattended: nothing on disk holds the secret, so
+there is nothing to replay it from. If you want a flow to run without being asked, type the
+value in the Editor and accept that it is stored — the Editor says so next to the field.
+
 ## Loops
 
 An automation can repeat once per row of a table defined in the Editor. Columns are
@@ -226,6 +272,20 @@ extension/
 The content script only ever performs structured, allow-listed DOM actions. There is no
 `eval`, no `new Function`, no telemetry, and no page data transmission. The one exception is
 the LiteLLM provider, which you enable yourself and point at your own endpoint.
+
+Nothing reads the value of a field that holds a secret — not the recorder, and not the page
+context a planner receives. A field counts as one when it is `type="password"`, when its
+`autocomplete` names a credential (`current-password`, `one-time-code`, `cc-number`, …), or
+when its label, placeholder, name or id says as much: *Senha*, *Confirmar nova senha*,
+*Código de segurança*, *API key*, *CVV*, `access_token`, `pwd`, `otp`. The heuristic is in
+[`src/shared/sensitive.ts`](extension/src/shared/sensitive.ts) and leans towards treating a
+field as secret, because the cost of being wrong is retyping one value rather than writing a
+password to disk.
+
+A value you supply as a [session secret](#protected-fields) is held in the service worker's
+memory for the length of that run and nowhere else: not in storage, not in the execution log,
+not in an export. The two ways of persisting one instead — the Editor field and a loop column —
+are both explicit, and the Editor labels the field as stored on the machine.
 
 ## Contributing
 

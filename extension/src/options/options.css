@@ -334,6 +334,19 @@ aside { flex: none; }
 .loop-table td.row-tools, .loop-table th.row-tools { width: 38px; padding-left: 8px; }
 .loop-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .hint { color: #7e8bb4; font-size: 12px; line-height: 1.6; margin: 10px 0 0; }
+.secret-note {
+  color: #f5c77e;
+  font-size: 11px;
+  line-height: 1.5;
+  flex-basis: 100%;
+}
+.secret-note code {
+  background: #1a2340;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #a8cbf5;
+  font-size: 11px;
+}
 .hint code {
   background: #1a2340;
   padding: 1px 5px;
@@ -362,6 +375,7 @@ aside { flex: none; }
 }
 .badge-success { background: #123d27; color: #52e396; }
 .badge-error { background: #481622; color: #ff859c; }
+.badge-warn { background: #40320f; color: #f5c77e; }
 
 /* Settings Providers */
 .provider-grid {

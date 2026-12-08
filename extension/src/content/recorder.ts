@@ -1,6 +1,13 @@
 import type { RecordedSignal } from '../shared/messages.js';
 import { MAX_RECORDED_WAIT_MS, MIN_RECORDED_IDLE_MS } from '../shared/constants.js';
-import { actionableText, occurrenceOf, rowTextFor, selectorFor, xpathFor } from './selectors.js';
+import {
+  actionableText,
+  isSensitiveElement,
+  occurrenceOf,
+  rowTextFor,
+  selectorFor,
+  xpathFor
+} from './selectors.js';
 
 export interface RecorderController {
   stop: () => void;
@@ -68,12 +75,15 @@ export function startRecorder(onSignal: (signal: RecordedSignal) => void): Recor
     const previous = lastEmittedAt.get(control);
     if (previous && Date.now() - previous < 600) return;
 
-    const value =
+    const isField =
       control instanceof HTMLInputElement ||
       control instanceof HTMLTextAreaElement ||
-      control instanceof HTMLSelectElement
-        ? control.value
-        : undefined;
+      control instanceof HTMLSelectElement;
+
+    // A password or token is not recorded: it would be persisted in storage, travel in an
+    // export and reach a remote provider. The step is still recorded, asking for the value.
+    const sensitive = isField && isSensitiveElement(control);
+    const value = isField && !sensitive ? control.value : undefined;
 
     const selector = selectorFor(control);
 
@@ -94,7 +104,8 @@ export function startRecorder(onSignal: (signal: RecordedSignal) => void): Recor
       // Tells repeated controls apart: the Edit button of *this* table row
       targetRowText: rowTextFor(control),
       occurrence: occurrenceOf(control, selector),
-      value
+      value,
+      sensitive: sensitive || undefined
     };
 
     const emit = () => {

@@ -18,6 +18,9 @@ export function normalizeSignal(signal: RecordedSignal): AutomationStep {
   const action = ACTION_BY_SIGNAL[signal.type] ?? 'click';
   const targetless = action === 'wait' || action === 'screenshot';
   const durationMs = action === 'wait' ? (signal.durationMs ?? 1000) : signal.durationMs;
+  // The recorder reads no value from a password or token field, so the step carries the
+  // target and asks for the value instead of replaying one we never had.
+  const requiresSecret = signal.sensitive === true && !targetless;
 
   return {
     id: generateUUID(),
@@ -28,21 +31,31 @@ export function normalizeSignal(signal: RecordedSignal): AutomationStep {
     targetText: targetless ? undefined : signal.targetText,
     targetRowText: targetless ? undefined : signal.targetRowText,
     occurrence: targetless ? undefined : signal.occurrence,
-    value: targetless ? undefined : (signal.value ?? signal.url),
+    value: targetless || requiresSecret ? undefined : (signal.value ?? signal.url),
+    requiresSecret: requiresSecret || undefined,
     filename: action === 'screenshot' ? signal.filename : undefined,
     durationMs,
     // An explicit wait already sleeps for durationMs during replay; adding waitAfter
     // on top of it would double the pause the user asked for.
     waitAfter: action === 'wait' ? undefined : signal.waitAfter,
-    description: describe(signal, action, durationMs),
+    description: describe(signal, action, durationMs, requiresSecret),
     retry: 1,
     timeout: 10000
   };
 }
 
-function describe(signal: RecordedSignal, action: ActionType, durationMs: number | undefined): string {
+function describe(
+  signal: RecordedSignal,
+  action: ActionType,
+  durationMs: number | undefined,
+  requiresSecret: boolean
+): string {
   if (action === 'wait') return `Aguardar ${((durationMs ?? 1000) / 1000).toFixed(1)}s`;
   if (action === 'screenshot') return 'Capturar a tela';
+  if (requiresSecret) {
+    const field = signal.targetText || signal.selector || 'campo protegido';
+    return `Preencher ${field} com um valor secreto (não gravado)`;
+  }
   if (signal.targetText) return `${signal.type} em "${signal.targetText}"`;
   return `${signal.type} interaction`;
 }

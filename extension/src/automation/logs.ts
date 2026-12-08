@@ -44,9 +44,13 @@ export function finishStep(
   return entry;
 }
 
-export function finishExecution(log: ExecutionLog, error?: string): ExecutionLog {
+export function finishExecution(
+  log: ExecutionLog,
+  error?: string,
+  status?: Exclude<ExecutionLog['status'], 'running'>
+): ExecutionLog {
   log.completedAt = Date.now();
-  log.status = error ? 'error' : 'completed';
+  log.status = status ?? (error ? 'error' : 'completed');
   log.error = error;
   return log;
 }

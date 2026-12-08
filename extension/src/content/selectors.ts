@@ -1,4 +1,5 @@
 import type { PageElement } from '../shared/types.js';
+import { isSensitiveField } from '../shared/sensitive.js';
 
 function isVisible(el: HTMLElement): boolean {
   const s = getComputedStyle(el);
@@ -378,6 +379,24 @@ function getProximityText(el: HTMLElement): string | undefined {
   return getFormContext(el);
 }
 
+/**
+ * Whether this field holds a secret, and so must never have its value read.
+ *
+ * The label is part of the evidence: legacy markup names the input `j_idt42` and only the
+ * `<label>` says "Senha".
+ */
+export function isSensitiveElement(el: HTMLElement): boolean {
+  return isSensitiveField({
+    type: el.getAttribute('type'),
+    name: el.getAttribute('name'),
+    id: el.getAttribute('id'),
+    autocomplete: el.getAttribute('autocomplete'),
+    placeholder: el.getAttribute('placeholder'),
+    ariaLabel: el.getAttribute('aria-label'),
+    label: getLabelText(el)
+  });
+}
+
 export function pageElementFor(el: HTMLElement, id: string): PageElement {
   const selector = selectorFor(el);
   const placeholder = nearbyText(el.getAttribute('placeholder'));
@@ -398,8 +417,12 @@ export function pageElementFor(el: HTMLElement, id: string): PageElement {
     ariaLabel: el.getAttribute('aria-label') || undefined,
     name: el.getAttribute('name') || undefined,
     type: el.getAttribute('type') || undefined,
+    // The value of a password or token field never leaves the page: the context can be
+    // handed to a remote provider, and knowing the secret helps no planner anyway.
     value:
-      el instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'password'].includes(el.type)
+      el instanceof HTMLInputElement &&
+      ['text', 'search', 'email', 'url'].includes(el.type) &&
+      !isSensitiveElement(el)
         ? el.value.slice(0, 100)
         : undefined,
     visible: true,
