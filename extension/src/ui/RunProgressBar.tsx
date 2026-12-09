@@ -41,6 +41,8 @@ const styles: Record<string, CSSProperties> = {
 export function RunProgressBar({ progress, onStop }: RunProgressBarProps) {
   const { stopping, iteration, iterationTotal, stepIndex, stepTotal, completedSteps, totalSteps } = progress;
   const percent = totalSteps > 0 ? Math.min(Math.round((completedSteps / totalSteps) * 100), 100) : 0;
+  // A step the user never described still has its action to show
+  const what = progress.stepDescription || progress.action;
 
   const where = [
     iterationTotal > 1 ? `Iteração ${iteration}/${iterationTotal}` : null,
@@ -55,7 +57,7 @@ export function RunProgressBar({ progress, onStop }: RunProgressBarProps) {
         <span style={{ color: stopping ? '#f5c77e' : '#7ef5b8', fontSize: 11 }}>●</span>
         <span style={styles.label}>
           {stopping ? 'Parando após o passo atual…' : where}
-          {!stopping && progress.stepDescription ? ` — ${progress.stepDescription}` : ''}
+          {!stopping && what ? ` — ${what}` : ''}
         </span>
         <button
           type="button"

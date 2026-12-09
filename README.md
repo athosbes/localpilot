@@ -250,7 +250,8 @@ npm run package     # all three
 ```
 
 Tests live in `extension/tests` and cover the pure logic: intent parsing, the composer, loop
-expansion, recorded-step normalisation and download-path sanitising. DOM-dependent code
+expansion, recorded-step normalisation, download-path sanitising, the sensitive-field
+heuristic, session secrets, run control and the step executor. DOM-dependent code
 (`src/content/selectors.ts`, `src/content/dom.ts`) is exercised by hand against a fixture page
 — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -259,11 +260,13 @@ expansion, recorded-step normalisation and download-path sanitising. DOM-depende
 ```
 extension/
   src/ai/          intent parsing, planners, provider adapters
-  src/automation/  step execution, loops, recording, text composer
+  src/automation/  step execution, loops, recording, text composer, run control
   src/background/  service worker: tab orchestration, downloads
   src/content/     page context, selector strategy, in-page recorder
   src/options/     dashboard (automations, composer, editor, history, settings)
   src/popup/       toolbar popup
+  src/shared/      types, messages, sensitive-field heuristic
+  src/ui/          pieces the popup and the dashboard both use
   tests/           node:test suites
 ```
 
